@@ -2,5 +2,13 @@
   "appId": "app.hozaty.tutor",
   "appName": "حوزتي",
   "webDir": "web",
-  "android": { "allowMixedContent": false }
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_hozaty",
+      "iconColor": "#0A4C98"
+    }
+  }
 }

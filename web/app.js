@@ -73,6 +73,61 @@
     window.scrollTo(0, 0);
   }
 
+  /* ---------- video and books stay inside the app ---------- */
+  function ytFrame(src, title) { return '<iframe class="ytf" src="' + src + '" title="' + esc(title) + '" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>'; }
+  function readHref(url, title) { return "#/read/" + encodeURIComponent(url) + "/" + encodeURIComponent(title || "كتاب"); }
+  document.addEventListener("click", function (e) {
+    var v = e.target.closest && e.target.closest("[data-yt]"), l = e.target.closest && e.target.closest("[data-ytl]");
+    if (v) { var box = document.getElementById("vbox"); if (box) box.innerHTML = ytFrame("https://www.youtube-nocookie.com/embed/" + v.getAttribute("data-yt") + "?autoplay=1&rel=0&playsinline=1", "فيديو الشرح"); return; }
+    if (l) { var tgt = document.getElementById("pl-" + l.getAttribute("data-ytl")); if (!tgt) return; tgt.innerHTML = tgt.innerHTML ? "" : ytFrame("https://www.youtube-nocookie.com/embed/videoseries?list=" + l.getAttribute("data-ytl") + "&rel=0&playsinline=1", "قائمة الشرح"); }
+  });
+
+  /* ---------- book reader (pdf.js, cached for offline reading after the first open) ---------- */
+  var RD = { url: null, doc: null, page: 1, zoom: 1, task: null };
+  function loadScript(src) { return new Promise(function (ok, no) { if (window.pdfjsLib) return ok(); var s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
+  function pdfSource(u) { return u.replace("https://archive.org/download/", "https://archive.org/cors/"); }
+  async function fetchBook(u, onPct) {
+    var cache = null; try { cache = await caches.open("hz-books"); var hit = await cache.match(u); if (hit) return await hit.arrayBuffer(); } catch (e) {}
+    var r = await fetch(u); if (!r.ok) throw new Error("http " + r.status);
+    var total = +r.headers.get("content-length") || 0, got = 0, parts = [], rd = r.body.getReader();
+    for (;;) { var x = await rd.read(); if (x.done) break; parts.push(x.value); got += x.value.length; onPct(total ? Math.min(99, Math.round(got * 100 / total)) + "%" : Math.round(got / 1e6) + " م.ب"); }
+    var blob = new Blob(parts, { type: "application/pdf" });
+    try { if (cache) await cache.put(u, new Response(blob)); } catch (e) {}
+    return await blob.arrayBuffer();
+  }
+  function pageRead(url, title) {
+    var embed = url.match(/^https:\/\/archive\.org\/details\/([^\/?#]+)/);
+    var h = '<div class="crumb"><a href="#/books">الكتب</a> › <span>' + esc(title) + "</span></div><h2>" + esc(title) + "</h2>";
+    if (embed) { shell(h + '<iframe class="bookframe" src="https://archive.org/embed/' + encodeURIComponent(embed[1]) + '" title="' + esc(title) + '" allowfullscreen></iframe>', "#/books"); return; }
+    if (!/^(https:\/\/(moh2511r1997-hub\.github\.io\/hozaty\/books\/|archive\.org\/)|books\/)/.test(url)) { location.hash = "#/books"; return; }
+    h += '<div class="rbar"><button class="btn" id="rprev">→</button><label class="row small" style="gap:6px">صفحة <input id="rnum" type="number" min="1" value="1" style="width:84px"> <span id="rtot"></span></label><button class="btn" id="rnext">←</button><button class="btn" id="rzo">−</button><button class="btn" id="rzi">+</button></div><div id="rmsg" class="muted">جارٍ فتح الكتاب…</div><div class="rwrap"><canvas id="rcv"></canvas></div>';
+    shell(h, "#/books");
+    var msg = document.getElementById("rmsg"), cv = document.getElementById("rcv"), num = document.getElementById("rnum");
+    async function draw() {
+      if (!RD.doc || !document.body.contains(cv)) return;
+      RD.page = Math.max(1, Math.min(RD.doc.numPages, RD.page)); num.value = RD.page; ls("hz:pg:" + url, String(RD.page));
+      var pg = await RD.doc.getPage(RD.page), base = pg.getViewport({ scale: 1 }), w = cv.parentNode.clientWidth || 360;
+      var dpr = Math.min(2, window.devicePixelRatio || 1), vp = pg.getViewport({ scale: (w / base.width) * RD.zoom * dpr });
+      if (RD.task) { try { RD.task.cancel(); } catch (e) {} }
+      cv.width = vp.width; cv.height = vp.height; cv.style.width = (vp.width / dpr) + "px";
+      RD.task = pg.render({ canvasContext: cv.getContext("2d"), viewport: vp }); RD.task.promise.catch(function () {});
+    }
+    document.getElementById("rprev").onclick = function () { RD.page--; draw(); };
+    document.getElementById("rnext").onclick = function () { RD.page++; draw(); };
+    document.getElementById("rzi").onclick = function () { RD.zoom = Math.min(3, RD.zoom + 0.25); draw(); };
+    document.getElementById("rzo").onclick = function () { RD.zoom = Math.max(0.75, RD.zoom - 0.25); draw(); };
+    num.onchange = function () { RD.page = parseInt(num.value, 10) || 1; draw(); };
+    var full = /^books\//.test(url) ? url : pdfSource(url);
+    loadScript("vendor/pdf.min.js").then(function () {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+      if (RD.url === url && RD.doc) return RD.doc;
+      return fetchBook(full, function (p) { msg.textContent = "جارٍ تنزيل الكتاب… " + p; }).then(function (buf) { msg.textContent = "جارٍ تجهيز الصفحات…"; return pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise; });
+    }).then(function (doc) {
+      RD.url = url; RD.doc = doc; RD.page = parseInt(ls("hz:pg:" + url) || "1", 10); RD.zoom = 1;
+      msg.textContent = ""; document.getElementById("rtot") && (document.getElementById("rtot").textContent = "من " + doc.numPages); draw();
+    }).catch(function () { msg.textContent = "تعذّر فتح الكتاب. تحقق من الإنترنت ثم أعد المحاولة."; });
+  }
+
   /* ---------- pages ---------- */
   function pageHome() {
     var done = getDone(), name = ls("hz:name") || "";
@@ -97,9 +152,9 @@
   var SUBJ_OF_COURSE = null;
   function courseCard(c) {
     var chips = '<span class="chip">' + c.count + " فيديو</span>" + (c.city === "qom" ? ' <span class="chip alt">منهج قم</span>' : "");
-    var bk = c.book ? '<a class="btn" target="_blank" rel="noopener" href="' + bookUrl(c.book) + '">' + svg("pdf") + "الكتاب PDF</a>" : c.bookUrl ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(c.bookUrl) + '">' + svg("pdf") + "الكتاب (أرشيف الإنترنت)</a>" : (c.q ? '<a class="btn" target="_blank" rel="noopener" href="' + archive(c.q) + '">' + svg("pdf") + "ابحث عن الكتاب</a>" : "");
+    var bk = c.book ? '<a class="btn" href="' + readHref(bookUrl(c.book), bookTitle(c.book)) + '">' + svg("pdf") + "الكتاب PDF</a>" : c.bookUrl ? '<a class="btn" href="' + readHref(c.bookUrl, c.name) + '">' + svg("pdf") + "الكتاب (أرشيف الإنترنت)</a>" : (c.q ? '<a class="btn" target="_blank" rel="noopener" href="' + archive(c.q) + '">' + svg("pdf") + "ابحث عن الكتاب</a>" : "");
     var au = (D.audio && D.audio.courses.some(function (x) { return x[0] === SUBJ_OF_COURSE; })) ? '<a class="btn" href="#/audio/' + SUBJ_OF_COURSE + '">🎧 صوتيات</a>' : "";
-    return '<div class="card cc"><div class="row" style="justify-content:space-between"><h3>' + esc(c.name) + "</h3><span>" + chips + '</span></div><p class="muted" style="margin:6px 0 10px">' + esc(c.ch) + (c.note ? " · " + esc(c.note) : "") + '</p><div class="row"><a class="btn primary" target="_blank" rel="noopener" href="' + plUrl(c.playlist) + '">▶ شرح الدروس على يوتيوب</a>' + au + bk + "</div></div>";
+    return '<div class="card cc"><div class="row" style="justify-content:space-between"><h3>' + esc(c.name) + "</h3><span>" + chips + '</span></div><p class="muted" style="margin:6px 0 10px">' + esc(c.ch) + (c.note ? " · " + esc(c.note) : "") + '</p><div class="row"><button class="btn primary" data-ytl="' + c.playlist + '">▶ شاهد الدروس هنا</button>' + au + bk + '</div><div class="vbox" id="pl-' + c.playlist + '"></div></div>';
   }
 
   function pageSubject(sid) {
@@ -108,7 +163,7 @@
     visibleCourses(s).forEach(function (c) {
       if (c.playlist && !c.lessons.length) { SUBJ_OF_COURSE = s.id; h += courseCard(c); return; }
       h += '<div class="sec"><h2>' + esc(c.name) + "</h2><small>" + esc(c.note || "") + '</small></div>' +
-        (c.book ? '<div class="row" style="margin-bottom:10px"><a class="btn" target="_blank" rel="noopener" href="' + bookUrl(c.book) + '">' + svg("pdf") + "كتاب الدورة PDF: " + esc(bookTitle(c.book)) + "</a></div>" : "") +
+        (c.book ? '<div class="row" style="margin-bottom:10px"><a class="btn" href="' + readHref(bookUrl(c.book), bookTitle(c.book)) + '">' + svg("pdf") + "كتاب الدورة PDF: " + esc(bookTitle(c.book)) + "</a></div>" : "") +
         '<div class="lessons">' + c.lessons.map(function (l) {
           var d = done[key(s.id, c.id, l.id)];
           return '<a class="les' + (d ? " done" : "") + '" href="#/l/' + s.id + "|" + c.id + "|" + l.id + '"><span class="num">' + (d ? '<img src="' + LOGO + '" alt="">' : l.n) + "</span><small>" + (d ? "تم" : "الدرس") + "</small></a>";
@@ -119,7 +174,7 @@
     shell(h, "#/");
   }
 
-  function bookRow(b) { var ext = !!b.url; return '<div class="item"><span class="pdf"' + (ext ? ' style="background:var(--navy);color:var(--on-navy)"' : '') + '>PDF</span><div class="grow"><b>' + esc(b.title) + '</b>' + (ext ? '<div class="muted small">أرشيف الإنترنت' + (b.mb ? ' · ' + b.mb + ' م.ب' : '') + '</div>' : '') + '</div><a class="btn" target="_blank" rel="noopener" href="' + (ext ? esc(b.url) : bookUrl(b.file)) + '">' + (ext ? 'تحميل / قراءة' : 'فتح') + '</a></div>'; }
+  function bookRow(b) { var ext = !!b.url; return '<div class="item"><span class="pdf"' + (ext ? ' style="background:var(--navy);color:var(--on-navy)"' : '') + '>PDF</span><div class="grow"><b>' + esc(b.title) + '</b>' + (ext ? '<div class="muted small">أرشيف الإنترنت' + (b.mb ? ' · ' + b.mb + ' م.ب' : '') + '</div>' : '') + '</div><a class="btn" href="' + readHref(ext ? b.url : bookUrl(b.file), b.title) + '">قراءة</a></div>'; }
 
   function find(sid, cid, lid) {
     var s = sub(sid); if (!s) return null; var c = s.courses.filter(function (x) { return x.id === cid; })[0]; if (!c) return null;
@@ -152,10 +207,10 @@
     var prev = f.c.lessons[f.i - 1], next = f.c.lessons[f.i + 1];
     var h = '<div class="crumb"><a href="#/">الدروس</a> › <a href="#/s/' + f.s.id + '">' + esc(f.s.name) + "</a> › <span>" + esc(f.c.name) + "</span></div>";
     h += '<div class="hero"><h1>' + esc(f.l.title) + '</h1><p class="muted">' + esc(f.c.name) + "</p></div>";
-    h += '<a class="thumb" target="_blank" rel="noopener" href="' + yt(f.l.id) + '" aria-label="شاهد الشرح على يوتيوب"><img src="https://i.ytimg.com/vi/' + f.l.id + '/hqdefault.jpg" alt="" loading="lazy"><span class="play"><span><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg></span></span></a>';
+    h += '<div id="vbox" class="vbox"><button class="thumb" data-yt="' + f.l.id + '" aria-label="شغّل الشرح"><img src="https://i.ytimg.com/vi/' + f.l.id + '/hqdefault.jpg" alt="" loading="lazy"><span class="play"><span><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg></span></span></button></div>';
     h += '<p class="muted" style="margin-top:8px">شرح الدرس: <b>' + esc(f.l.ch) + "</b></p>";
-    h += '<div class="row" style="margin-block:12px"><a class="btn primary" target="_blank" rel="noopener" href="' + yt(f.l.id) + '">▶ شاهد على يوتيوب</a>' +
-      (f.c.book ? '<a class="btn" target="_blank" rel="noopener" href="' + bookUrl(f.c.book) + '">' + svg("pdf") + "ملف الدرس: " + esc(bookTitle(f.c.book) || "الكتاب") + " (PDF)</a>" : "") +
+    h += '<div class="row" style="margin-block:12px"><button class="btn primary" data-yt="' + f.l.id + '">▶ شاهد الشرح</button>' +
+      (f.c.book ? '<a class="btn" href="' + readHref(bookUrl(f.c.book), bookTitle(f.c.book)) + '">' + svg("pdf") + "ملف الدرس: " + esc(bookTitle(f.c.book) || "الكتاب") + " (PDF)</a>" : "") +
       '<button class="btn ' + (isDone ? "ok" : "accent") + '" id="done">' + svg("check") + (isDone ? "تم الدرس (إلغاء)" : "أتممتُ الدرس") + "</button></div>";
     h += lessonAudioCard(f);
     h += '<div class="row" style="margin-top:16px;justify-content:space-between">' + (prev ? '<a class="btn" href="#/l/' + f.s.id + "|" + f.c.id + "|" + prev.id + '">→ السابق</a>' : "<span></span>") + (next ? '<a class="btn" href="#/l/' + f.s.id + "|" + f.c.id + "|" + next.id + '">التالي ←</a>' : "") + "</div>";
@@ -347,6 +402,10 @@
     return html;
   }
   function answerAsk(q) {
+    var g = normAr(q);
+    if (/^(السلام عليكم|سلام|مرحبا|اهلا|هلو|صباح|مساء)/.test(g)) { addMsg("bot", "وعليكم السلام ورحمة الله. أهلاً بك يا طالب العلم. اكتب المسألة أو المصطلح الذي تريد أن نبحثه في كتب هذه المادة، مثل: «تعريف الفاعل»."); return; }
+    if (/^(شكرا|احسنت|جزاك|رحم الله)/.test(g)) { addMsg("bot", "وإياك. وفقك الله. هل من مسألة أخرى؟"); return; }
+    if (/(من انت|شنو انت|ما انت|شتسوي|ماذا تفعل)/.test(g)) { addMsg("bot", "أنا مساعد المباحثة في حوزتي: أبحث في كتب المادة وأنقل لك مقاطع منها، أو أعرض عليك نصاً لتشرحه. لا أفتي، ولا أؤلف كلاماً من عندي."); return; }
     var ix = CH.idx[CH.sid], qt = toks(q), res = search(ix, q, 3);
     if (!res.length || res[0].score < 1.2) { addMsg("bot", "لم أجد في الكتب المرفقة لهذه المادة ما يجيب عن سؤالك. جرّب كلمات أخرى أو مادة أخرى."); return; }
     addMsg("bot", "وجدتُ هذه المقاطع في الكتب المرفقة (نقلٌ حرفي من نص مستخرج آليًا، فقد تظهر فيه أخطاء):" + res.map(function (p) { return passageHtml(ix, p, qt); }).join(""));
@@ -388,6 +447,7 @@
     if ((m = h.match(/^#\/s\/(.+)$/))) return pageSubject(decodeURIComponent(m[1]));
     if ((m = h.match(/^#\/l\/(.+)$/))) return pageLesson(decodeURIComponent(m[1]));
     if ((m = h.match(/^#\/audio(?:\/(.+))?$/))) return pageAudio(m[1] ? decodeURIComponent(m[1]) : null);
+    if ((m = h.match(/^#\/read\/([^\/]+)\/(.*)$/))) return pageRead(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
     if (h === "#/chat") return pageChat();
     if (h === "#/plan") return pagePlan();
     if (h === "#/books") return pageBooks();
@@ -402,7 +462,7 @@
       var p = await LN.requestPermissions(); if (p.display !== "granted") return;
       var pl = getPlan(), t = mins(pl.start);
       await LN.cancel({ notifications: [1, 2, 3, 4, 5, 6, 7].map(function (d) { return { id: 800 + d }; }) });
-      await LN.schedule({ notifications: pl.days.map(function (d) { return { id: 800 + d + 1, title: "حوزتي", body: "حان موعد درس اليوم. افتح التطبيق وتابع من حيث توقفت.", schedule: { on: { weekday: d + 1, hour: Math.floor(t / 60), minute: t % 60 }, allowWhileIdle: true } }; }) });
+      await LN.schedule({ notifications: pl.days.map(function (d) { return { id: 800 + d + 1, title: "حوزتي", smallIcon: "ic_stat_hozaty", largeIcon: "ic_large_hozaty", iconColor: "#0A4C98", body: "حان موعد درس اليوم. افتح التطبيق وتابع من حيث توقفت.", schedule: { on: { weekday: d + 1, hour: Math.floor(t / 60), minute: t % 60 }, allowWhileIdle: true } }; }) });
     } catch (e) {}
   }
 
@@ -422,10 +482,11 @@
 
   applyTheme();
   var dataP = fetch("data.json").then(function (r) { return r.json(); });
-  var basmalaP = new Promise(function (res) { setTimeout(res, 3000); });
+  var basmalaP = new Promise(function (res) {
+    setTimeout(function () { var s = document.getElementById("splash"); if (s) s.remove(); res(); }, Math.max(0, 3000 - performance.now()));
+  });
   Promise.all([dataP, basmalaP]).then(function (r) {
     D = r[0];
-    var s = document.getElementById("splash"); if (s) { s.classList.add("off"); setTimeout(function () { s.remove(); }, 500); }
     showName(function () { route(); window.addEventListener("hashchange", route); setTimeout(schedule, 1500); });
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !isNative) navigator.serviceWorker.register("sw.js").catch(function () {});
   }).catch(function () { var s = document.getElementById("splash"); if (s) s.remove(); root.innerHTML = '<div class="wrap"><div class="card" style="margin-top:30px">تعذّر تحميل البيانات. تحقق من الاتصال ثم أعد المحاولة.</div></div>'; });
