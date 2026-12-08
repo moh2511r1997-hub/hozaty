@@ -325,7 +325,7 @@
   }
 
   /* ---------- internal discussion (retrieval from the attached books only, no AI, no network) ---------- */
-  var CH = { sid: null, mode: "peer", idx: {}, msgs: [], current: null, loading: false };
+  var CH = { sid: null, mode: window.HZ_AI ? "ai" : "peer", idx: {}, msgs: [], current: null, loading: false };
   var STOP = {};
   "من في على الى عن ما هو هي هذا هذه ذلك التي الذي ان كان لا لم لن قد كل اي او ثم بين مع هل كيف لماذا ماذا متي اين اذا حتي بعد قبل عند منه فيه عليه له لها لهم وهو وهي وما ولا وان انه انها كما بل لكن ايضا غير ذلك".split(" ").forEach(function (w) { STOP[w] = 1; });
   function normAr(s) { return String(s).replace(/[ً-ٰٟـ]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/[^ء-ي0-9]+/g, " ").trim(); }
@@ -468,7 +468,7 @@
     var nx = document.getElementById("psnext");
     if (nx) nx.onclick = function () { var l = []; window.HZ_MB.forEach(function (m, i) { if (m.s === PS.s) l.push(i); }); startSession(l[(l.indexOf(PS.i) + 1) % l.length]); pagePeer(); };
   }
-  function chatTabs() { return '<div class="seg" style="margin-bottom:10px"><button data-m="peer" aria-selected="' + (CH.mode === "peer") + '">مباحثة زميلين</button><button data-m="ask" aria-selected="' + (CH.mode === "ask") + '">اسأل الكتب</button><button data-m="discuss" aria-selected="' + (CH.mode === "discuss") + '">باحثني في نص</button></div>'; }
+  function chatTabs() { return '<div class="seg" style="margin-bottom:10px">' + (window.HZ_AI ? '<button data-m="ai" aria-selected="' + (CH.mode === "ai") + '">حاور زميلك</button>' : "") + '<button data-m="peer" aria-selected="' + (CH.mode === "peer") + '">مباحثة زميلين</button><button data-m="ask" aria-selected="' + (CH.mode === "ask") + '">اسأل الكتب</button><button data-m="discuss" aria-selected="' + (CH.mode === "discuss") + '">باحثني في نص</button></div>'; }
   function bindTabs() { [].forEach.call(document.querySelectorAll(".seg [data-m]"), function (b) { b.onclick = function () { CH.mode = b.getAttribute("data-m"); CH.msgs = []; CH.current = null; pageChat(); }; }); }
   function pagePeer() {
     var list = []; window.HZ_MB.forEach(function (m, i) { if (m.s === PS.s) list.push(i); });
@@ -490,7 +490,44 @@
     };
   }
 
+  /* ---------- free discussion (AI through our own relay; shown only when configured) ---------- */
+  var AI = { s: "", hist: [], msgs: [], busy: false };
+  var AIERR = { quota: "انتهت حصة اليوم المجانية للمحاورة. حاول غدًا، أو استعمل «مباحثة زميلين».", busy: "طلبات كثيرة متتابعة. انتظر دقيقة ثم أعد.", upstream: "تعذّر الوصول إلى خدمة المحاورة. حاول بعد قليل.", empty: "لم يصل جواب. أعد صياغة سؤالك.", net: "لا يوجد اتصال بالإنترنت." };
+  function rich(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>"); }
+  function drawAI() {
+    var box = document.getElementById("chatbox"); if (!box) return;
+    box.innerHTML = AI.msgs.map(function (m) { return '<div class="msg ' + m.who + '">' + m.html + "</div>"; }).join("") + (AI.busy ? '<div class="msg bot muted">يتأمّل في المسألة…</div>' : "");
+    box.scrollTop = box.scrollHeight;
+  }
+  async function askAI(v) {
+    AI.msgs.push({ who: "me", html: esc(v) }); AI.hist.push({ role: "user", text: v }); AI.busy = true; drawAI();
+    var passages = [];
+    if (AI.s) { try { var ix = await loadCorpus(AI.s); passages = search(ix, v, 4).map(function (p) { var c = ix.data.chunks[p.i]; return { book: ix.data.books[c[0]].title, text: c[2] }; }); } catch (e) {} }
+    var name = (CSUBJ.filter(function (x) { return x[0] === AI.s; })[0] || [0, ""])[1], code = "net";
+    try {
+      var r = await fetch(window.HZ_AI, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: AI.hist.slice(-12), passages: passages, subject: name }) });
+      var j = await r.json().catch(function () { return {}; });
+      if (r.ok && j.text) { AI.hist.push({ role: "model", text: j.text }); AI.msgs.push({ who: "bot", html: rich(j.text) }); code = ""; }
+      else code = AIERR[j.error] ? j.error : "upstream";
+    } catch (e) { code = "net"; }
+    if (code) { AI.hist.pop(); AI.msgs.push({ who: "bot", html: AIERR[code] }); }
+    AI.busy = false; drawAI();
+  }
+  function pageAI() {
+    if (!AI.msgs.length) AI.msgs.push({ who: "bot", html: "السلام عليكم أخي. اطرح أي مسألة تريد أن نتباحث فيها، أو قرّر لي ما فهمته من درسك وأناقشك فيه." });
+    var h = '<div class="hero"><h1>المباحثة</h1><p>حاور زميلك في أي مسألة من دروسك.</p></div>' + chatTabs();
+    h += '<div class="chips"><button class="cp" data-ai="" aria-pressed="' + (!AI.s) + '">عام</button>' + CSUBJ.map(function (s) { return '<button class="cp" data-ai="' + s[0] + '" aria-pressed="' + (s[0] === AI.s) + '">' + s[1] + "</button>"; }).join("") + "</div>";
+    h += '<div id="chatbox" class="chatbox" aria-live="polite"></div><form class="chatform" id="chatform"><textarea id="chatin" rows="2" maxlength="2000" placeholder="اكتب سؤالك أو تقريرك…"></textarea><button class="btn primary" type="submit">إرسال</button></form>';
+    h += '<div class="row" style="margin-top:8px"><button class="btn" id="aiclr">مباحثة جديدة</button></div>';
+    h += '<div class="note">المحاور برنامج ذكاء اصطناعي وليس عالمًا ولا مرجعًا، وقد يخطئ في القول والنسبة. لا يفتي. تحقق من المصدر وراجع أستاذك. ما تكتبه يُرسل إلى خدمة Google لتوليد الجواب، فلا تكتب معلومات شخصية.</div>';
+    shell(h, "#/chat"); bindTabs(); drawAI();
+    [].forEach.call(document.querySelectorAll("[data-ai]"), function (b) { b.onclick = function () { AI.s = b.getAttribute("data-ai"); pageAI(); }; });
+    document.getElementById("aiclr").onclick = function () { AI.hist = []; AI.msgs = []; pageAI(); };
+    document.getElementById("chatform").onsubmit = function (e) { e.preventDefault(); var inp = document.getElementById("chatin"), v = inp.value.trim(); if (!v || AI.busy) return; inp.value = ""; askAI(v); };
+  }
+
   function pageChat() {
+    if (CH.mode === "ai" && window.HZ_AI) return pageAI();
     if (CH.mode === "peer" && window.HZ_MB) return pagePeer();
     var sid = CH.sid || "nahw";
     var h = '<div class="hero"><h1>المباحثة</h1><p>ناقش الكتب المرفقة: اسأل فتأتيك مقاطع منها، أو اطلب أن نتباحث في نص ويُقاس فهمك.</p></div>';
