@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<script>try{var m=localStorage.getItem("hz:mode");if(m!=="light"&&m!=="dark")m=matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";var D={light:"royal",dark:"night-blue"},t=localStorage.getItem("hz:th-"+m)||D[m];document.documentElement.setAttribute("data-mode",m);document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<script>try{var m=localStorage.getItem("hz:mode");if(m!=="light"&&m!=="dark")m=matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";var D={light:"mihrab",dark:"mihrab-night"},t=localStorage.getItem("hz:th-"+m);if(!/^(mihrab|makhtut|naqaa)/.test(t||""))t=D[m];document.documentElement.setAttribute("data-mode",m);document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <title>حوزتي للدراسات الحوزوية</title>
 <meta name="description" content="دروس المقدمات والسطوح وبحث الخارج لحوزتي النجف وقم: كل درس بشرحه على يوتيوب وصوتيات الأساتذة وكتب المنهج PDF.">
 <meta name="theme-color" content="#102D55">
@@ -25,6 +25,7 @@
 <div id="welcome"></div>
 <div id="app"></div>
 <noscript><p style="padding:20px">يحتاج التطبيق إلى تفعيل جافاسكربت.</p></noscript>
+<script src="mubahatha.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -30,10 +30,10 @@
 
   /* ---------- themes: day themes for light mode, night themes for dark mode ---------- */
   var THEMES = {
-    light: [["royal", "الأزرق الملكي", "#102D55", "#08B8C5"], ["emerald", "الزمرد", "#0F5C46", "#1FB58A"], ["sand", "الرمل", "#6B4420", "#C98A1B"]],
-    dark: [["night-blue", "ليل أزرق", "#0B1A30", "#08B8C5"], ["night-green", "ليل زمردي", "#07211B", "#2ED3A0"], ["night-violet", "ليل بنفسجي", "#15122B", "#A78BFA"]]
+    light: [["mihrab", "المحراب", "#102D55", "#08B8C5"], ["makhtut", "المخطوط", "#3B2A1A", "#A8761F"], ["naqaa", "النقاء", "#0039FD", "#01BBA5"]],
+    dark: [["mihrab-night", "المحراب ليلاً", "#0B1A30", "#2FD3DF"], ["makhtut-night", "المخطوط ليلاً", "#18120B", "#D9A94A"], ["naqaa-night", "النقاء ليلاً", "#070B1F", "#17D9C2"]]
   };
-  var DEF = { light: "royal", dark: "night-blue" };
+  var DEF = { light: "mihrab", dark: "mihrab-night" };
   function mode() { var m = ls("hz:mode"); if (m === "light" || m === "dark") return m; return matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "light"; }
   function applyTheme() {
     var m = mode(), t = ls("hz:th-" + m); if (!THEMES[m].some(function (x) { return x[0] === t; })) t = DEF[m];
@@ -324,7 +324,7 @@
   }
 
   /* ---------- internal discussion (retrieval from the attached books only, no AI, no network) ---------- */
-  var CH = { sid: null, mode: "ask", idx: {}, msgs: [], current: null, loading: false };
+  var CH = { sid: null, mode: "peer", idx: {}, msgs: [], current: null, loading: false };
   var STOP = {};
   "من في على الى عن ما هو هي هذا هذه ذلك التي الذي ان كان لا لم لن قد كل اي او ثم بين مع هل كيف لماذا ماذا متي اين اذا حتي بعد قبل عند منه فيه عليه له لها لهم وهو وهي وما ولا وان انه انها كما بل لكن ايضا غير ذلك".split(" ").forEach(function (w) { STOP[w] = 1; });
   function normAr(s) { return String(s).replace(/[ً-ٰٟـ]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/[^ء-ي0-9]+/g, " ").trim(); }
@@ -410,17 +410,96 @@
     if (!res.length || res[0].score < 1.2) { addMsg("bot", "لم أجد في الكتب المرفقة لهذه المادة ما يجيب عن سؤالك. جرّب كلمات أخرى أو مادة أخرى."); return; }
     addMsg("bot", "وجدتُ هذه المقاطع في الكتب المرفقة (نقلٌ حرفي من نص مستخرج آليًا، فقد تظهر فيه أخطاء):" + res.map(function (p) { return passageHtml(ix, p, qt); }).join(""));
   }
+  /* ---------- peer discussion session (as seminary students do): report, probe, objection, swap roles ---------- */
+  var PS = { s: "nahw", i: null, msgs: [], step: null, got: {}, probes: [], cur: null };
+  var PSUB = [["nahw", "النحو"], ["sarf", "الصرف"], ["mantiq", "المنطق"], ["balagha", "البلاغة"], ["aqaid", "العقائد"]];
+  function hasKey(mine, k) { var t = toks(k); if (!t.length) return (" " + mine.raw + " ").indexOf(" " + normAr(k) + " ") >= 0; return t.every(function (w) { return mine.set[w]; }); }
+  function words(v) { var set = {}; toks(v).forEach(function (w) { set[w] = 1; }); return { set: set, raw: normAr(v) }; }
+  function anyKey(mine, list) { return list.some(function (k) { return hasKey(mine, k); }); }
+  function notes() { try { return JSON.parse(ls("hz:ishkal") || "[]"); } catch (e) { return []; } }
+  function say(who, html) { PS.msgs.push({ who: who, html: html }); }
+  function startSession(i) {
+    var m = window.HZ_MB[i]; PS.i = i; PS.msgs = []; PS.step = "taqrir"; PS.got = {}; PS.probes = []; PS.cur = null; PS.saved = 0;
+    say("bot", "السلام عليكم أخي. مباحثتنا اليوم في «" + esc(m.t) + "». أنت تقرّر أولاً وأنا أستمع:<br><b>" + esc(m.q) + "</b>");
+  }
+  function raiseIshkal(m) { PS.step = "ishkal"; say("bot", "طيّب، خلّني أُشكل عليك:<br><b>" + esc(m.ishkal) + "</b><br>ما جوابك؟"); }
+  function nextProbe(m) {
+    while (PS.probes.length) { var k = PS.probes.shift(); if (!PS.got[k]) { PS.cur = k; PS.step = "probe"; say("bot", esc(m.points[k][2])); return; } }
+    raiseIshkal(m);
+  }
+  function peerReply(v) {
+    var m = window.HZ_MB[PS.i], mine = words(v);
+    say("me", esc(v));
+    if (PS.step === "taqrir") {
+      var got = [];
+      m.points.forEach(function (p, k) { if (anyKey(mine, p[1])) { PS.got[k] = 1; got.push(p[0]); } });
+      PS.probes = m.points.map(function (p, k) { return k; }).filter(function (k) { return !PS.got[k]; }).slice(0, 2);
+      say("bot", got.length ? "أحسنت، ذكرتَ: " + esc(got.join("، ")) + "." + (PS.probes.length ? " لكن عندي استيضاح." : " تقريرك وافٍ.") : "ما التقطتُ من تقريرك النقاط الأساسية، دعني أسألك.");
+      nextProbe(m);
+    } else if (PS.step === "probe") {
+      var p = m.points[PS.cur];
+      if (anyKey(mine, p[1])) { PS.got[PS.cur] = 1; say("bot", "نعم، هذا هو: " + esc(p[0]) + "."); }
+      else say("bot", "الذي في المقرّر هنا: <b>" + esc(p[0]) + "</b>. ارجع إليه في كتابك بعد المباحثة.");
+      nextProbe(m);
+    } else if (PS.step === "ishkal") {
+      var near = anyKey(mine, m.keys);
+      say("bot", (near ? "جوابك يلامس المطلوب. " : "ربما، لكن اسمع ما يقال في الجواب. ") + "<br>" + esc(m.jawab) + "<br><br>الآن انقلبت الأدوار: <b>اسألني أنت أو أَشكِل عليّ</b> في المسألة، واكتب «خلاص» حين نختم.");
+      PS.step = "swap";
+    } else if (PS.step === "swap") {
+      if (/^(خلاص|انتهي|ختام|كفي|تم)/.test(normAr(v))) return finishSession();
+      var ans = null; m.qa.forEach(function (x) { if (!ans && anyKey(mine, x[0])) ans = x[1]; });
+      if (ans) say("bot", esc(ans) + "<br>هل بقي عندك شيء؟ أو اكتب «خلاص».");
+      else {
+        var n = notes(); n.unshift({ t: m.t, q: v }); ls("hz:ishkal", JSON.stringify(n.slice(0, 50))); PS.saved++;
+        say("bot", "سؤال يستحق الوقوف، وما عندي له جواب حاضر. سجّلتُه في «إشكالاتي للأستاذ» لتعرضه عليه. هل بقي شيء؟");
+      }
+    }
+  }
+  function finishSession() {
+    var m = window.HZ_MB[PS.i], g = Object.keys(PS.got).length;
+    PS.step = "done";
+    say("bot", "تقبّل الله منك. حصيلة الجلسة: استحضرتَ <b>" + g + " من " + m.points.length + "</b> من نقاط المسألة" + (PS.saved ? "، وسجّلنا " + PS.saved + " إشكالاً للأستاذ" : "") + ". " + (g === m.points.length ? "أحسنت كثيرًا." : "أعد قراءة المسألة ثم نتباحث فيها ثانية.") + "<br><button class=\"btn primary\" id=\"psnext\" style=\"margin-top:8px\">مسألة أخرى</button>");
+  }
+  function drawSession() {
+    var box = document.getElementById("chatbox"); if (!box) return;
+    box.innerHTML = PS.msgs.map(function (x) { return '<div class="msg ' + x.who + '">' + x.html + "</div>"; }).join("");
+    box.scrollTop = box.scrollHeight;
+    var nx = document.getElementById("psnext");
+    if (nx) nx.onclick = function () { var l = []; window.HZ_MB.forEach(function (m, i) { if (m.s === PS.s) l.push(i); }); startSession(l[(l.indexOf(PS.i) + 1) % l.length]); pagePeer(); };
+  }
+  function chatTabs() { return '<div class="seg" style="margin-bottom:10px"><button data-m="peer" aria-selected="' + (CH.mode === "peer") + '">مباحثة زميلين</button><button data-m="ask" aria-selected="' + (CH.mode === "ask") + '">اسأل الكتب</button><button data-m="discuss" aria-selected="' + (CH.mode === "discuss") + '">باحثني في نص</button></div>'; }
+  function bindTabs() { [].forEach.call(document.querySelectorAll(".seg [data-m]"), function (b) { b.onclick = function () { CH.mode = b.getAttribute("data-m"); CH.msgs = []; CH.current = null; pageChat(); }; }); }
+  function pagePeer() {
+    var list = []; window.HZ_MB.forEach(function (m, i) { if (m.s === PS.s) list.push(i); });
+    if (PS.i === null || window.HZ_MB[PS.i].s !== PS.s) startSession(list[0]);
+    var n = notes();
+    var h = '<div class="hero"><h1>المباحثة</h1><p>كما يتباحث طلبة العلم: تقرّر المسألة، يستوضح زميلك ويُشكل، ثم تنقلب الأدوار.</p></div>' + chatTabs();
+    h += '<div class="chips">' + PSUB.map(function (s) { return '<button class="cp" data-ps="' + s[0] + '" aria-pressed="' + (s[0] === PS.s) + '">' + s[1] + "</button>"; }).join("") + "</div>";
+    h += '<div class="chips">' + list.map(function (i) { return '<button class="cp" data-pt="' + i + '" aria-pressed="' + (i === PS.i) + '">' + esc(window.HZ_MB[i].t) + "</button>"; }).join("") + "</div>";
+    h += '<div id="chatbox" class="chatbox" aria-live="polite"></div><form class="chatform" id="chatform"><textarea id="chatin" rows="2" placeholder="اكتب جوابك أو إشكالك…"></textarea><button class="btn primary" type="submit">إرسال</button></form>';
+    if (n.length) h += '<div class="card" style="margin-top:12px"><div class="row" style="justify-content:space-between"><h3>إشكالاتي للأستاذ (' + n.length + ')</h3><button class="btn" id="clr">امسحها</button></div><div class="list">' + n.map(function (x) { return '<div class="item"><div class="grow"><b>' + esc(x.q) + '</b><div class="muted small">' + esc(x.t) + "</div></div></div>"; }).join("") + "</div></div>";
+    h += '<div class="note">زميل المباحثة يسير على مسائل مُعدّة مسبقًا ويلتقط الكلمات المفتاحية في جوابك، فليس محاورًا حرًّا ولا يحكم على صحة استدلالك. المسائل تحتاج مراجعة أستاذ.</div>';
+    shell(h, "#/chat"); bindTabs(); drawSession();
+    [].forEach.call(document.querySelectorAll("[data-ps]"), function (b) { b.onclick = function () { PS.s = b.getAttribute("data-ps"); PS.i = null; pagePeer(); }; });
+    [].forEach.call(document.querySelectorAll("[data-pt]"), function (b) { b.onclick = function () { startSession(parseInt(b.getAttribute("data-pt"), 10)); pagePeer(); }; });
+    var clr = document.getElementById("clr"); if (clr) clr.onclick = function () { if (confirm("تُمسح كل الإشكالات المسجّلة. متأكد؟")) { ls("hz:ishkal", null); pagePeer(); } };
+    document.getElementById("chatform").onsubmit = function (e) {
+      e.preventDefault(); var inp = document.getElementById("chatin"), v = inp.value.trim(); if (!v || PS.step === "done") return; inp.value = "";
+      var had = notes().length; peerReply(v); if (notes().length !== had) pagePeer(); else drawSession();
+    };
+  }
+
   function pageChat() {
+    if (CH.mode === "peer" && window.HZ_MB) return pagePeer();
     var sid = CH.sid || "nahw";
     var h = '<div class="hero"><h1>المباحثة</h1><p>ناقش الكتب المرفقة: اسأل فتأتيك مقاطع منها، أو اطلب أن نتباحث في نص ويُقاس فهمك.</p></div>';
-    h += '<div class="chips">' + CSUBJ.map(function (s) { return '<button class="cp" data-sid="' + s[0] + '" aria-pressed="' + (s[0] === sid) + '">' + s[1] + "</button>"; }).join("") + "</div>";
-    h += '<div class="seg" style="margin-top:10px"><button data-m="ask" aria-selected="' + (CH.mode === "ask") + '">اسأل الكتب</button><button data-m="discuss" aria-selected="' + (CH.mode === "discuss") + '">باحثني في نص</button></div>';
+    h += chatTabs() + '<div class="chips">' + CSUBJ.map(function (s) { return '<button class="cp" data-sid="' + s[0] + '" aria-pressed="' + (s[0] === sid) + '">' + s[1] + "</button>"; }).join("") + "</div>";
     h += '<div id="chatbox" class="chatbox" aria-live="polite"></div>';
     h += '<form class="chatform" id="chatform"><input id="chatin" type="text" autocomplete="off" placeholder="' + (CH.mode === "ask" ? "اكتب سؤالك من الكتاب…" : "اكتب شرحك للنص…") + '"><button class="btn primary" type="submit" id="chatsend">إرسال</button></form>';
     h += '<div class="note">المحتوى كله مقتطف حرفيًا من الكتب المرفقة (' + CSUBJ.length + ' مواد)، بلا توليد ولا اتصال بأي خدمة ذكاء. النص مستخرج آليًا من مسوحات وقد يحوي أخطاء.</div>';
     shell(h, "#/chat");
     [].forEach.call(document.querySelectorAll(".cp"), function (b) { b.onclick = function () { CH.sid = b.getAttribute("data-sid"); CH.msgs = []; CH.current = null; pageChat(); }; });
-    [].forEach.call(document.querySelectorAll(".seg [data-m]"), function (b) { b.onclick = function () { CH.mode = b.getAttribute("data-m"); CH.msgs = []; CH.current = null; pageChat(); }; });
+    bindTabs();
     var ready = function () {
       if (!CH.msgs.length) { addMsg("bot", CH.mode === "ask" ? "السلام عليكم. اسألني عن أي مسألة في كتب «" + esc((CSUBJ.filter(function (s) { return s[0] === sid; })[0] || [0, ""])[1]) + "» وأنقل لك ما ورد فيها." : "سأعرض عليك نصًا من الكتب، اشرحه لي بأسلوبك ثم أقيس أهم مفاتيحه."); if (CH.mode === "discuss") startDiscuss(); }
       renderChat(); bindChat();

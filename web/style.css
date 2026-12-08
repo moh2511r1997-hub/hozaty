@@ -1,14 +1,13 @@
 @font-face{font-family:"KFGQPC Uthmanic Hafs";src:url("fonts/UthmanicHafs.woff2") format("woff2");font-display:block}
 :root{--title:"Cairo","Segoe UI",Tahoma,sans-serif;--ui:"Amiri Quran","Scheherazade New","Traditional Arabic",serif;--read:"Amiri Quran","Scheherazade New","Traditional Arabic",serif;--ok:#1B7F4B;--shadow:0 1px 2px rgba(16,45,85,.06),0 4px 14px rgba(16,45,85,.07);
   --bg:#F5F8FC;--surface:#fff;--ink:#102D55;--soft:#64748B;--line:#D8E2EE;--navy:#102D55;--turq:#08B8C5;--turq-ink:#067A84;--on-navy:#fff;color-scheme:light}
-/* day themes (light mode) */
-html[data-theme="royal"]{--bg:#F5F8FC;--surface:#fff;--ink:#102D55;--soft:#64748B;--line:#D8E2EE;--navy:#102D55;--turq:#08B8C5;--turq-ink:#067A84;--on-navy:#fff;color-scheme:light}
-html[data-theme="emerald"]{--bg:#F2F9F5;--surface:#fff;--ink:#0D3B2E;--soft:#5B7A6E;--line:#D2E6DC;--navy:#0F5C46;--turq:#1FB58A;--turq-ink:#0B7A5A;--on-navy:#fff;color-scheme:light}
-html[data-theme="sand"]{--bg:#FBF7EE;--surface:#FFFFFF;--ink:#4A2F12;--soft:#8A7358;--line:#E9DEC8;--navy:#6B4420;--turq:#C98A1B;--turq-ink:#8A5A07;--on-navy:#fff;color-scheme:light}
-/* night themes (dark mode) */
-html[data-theme="night-blue"]{--bg:#0B1A30;--surface:#102D55;--ink:#E8F1FB;--soft:#9DB3CF;--line:#28487A;--navy:#08B8C5;--turq:#08B8C5;--turq-ink:#4CDCE6;--on-navy:#06233F;--ok:#5CC486;--shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25);color-scheme:dark}
-html[data-theme="night-green"]{--bg:#07211B;--surface:#0D3329;--ink:#E4F5EC;--soft:#96BBA9;--line:#1F5645;--navy:#2ED3A0;--turq:#2ED3A0;--turq-ink:#6BE6BF;--on-navy:#052019;--ok:#5CC486;--shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25);color-scheme:dark}
-html[data-theme="night-violet"]{--bg:#15122B;--surface:#211C47;--ink:#EDE9FE;--soft:#B3A9DD;--line:#3A3278;--navy:#A78BFA;--turq:#A78BFA;--turq-ink:#C4B5FD;--on-navy:#1B1340;--ok:#5CC486;--shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25);color-scheme:dark}
+/* three directions, day and night */
+html[data-theme="mihrab"]{--bg:#F5F8FC;--surface:#FFFFFF;--ink:#102D55;--soft:#64748B;--line:#D8E2EE;--navy:#102D55;--turq:#08B8C5;--turq-ink:#067A84;--on-navy:#FFFFFF;color-scheme:light}
+html[data-theme="mihrab-night"]{--bg:#0B1A30;--surface:#12294A;--ink:#E8F1FB;--soft:#9DB3CF;--line:#28487A;--navy:#2FD3DF;--turq:#2FD3DF;--turq-ink:#6BE3EB;--on-navy:#06233F;--ok:#5CC486;--shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25);color-scheme:dark}
+html[data-theme="makhtut"]{--bg:#F8F1E1;--surface:#FFFBF0;--ink:#3B2A1A;--soft:#7D6A4F;--line:#E6D8B8;--navy:#5A3D1E;--turq:#A8761F;--turq-ink:#7E560F;--on-navy:#FFFBF0;color-scheme:light}
+html[data-theme="makhtut-night"]{--bg:#18120B;--surface:#251C11;--ink:#F3E8D0;--soft:#B9A783;--line:#43341E;--navy:#D9A94A;--turq:#D9A94A;--turq-ink:#E9C375;--on-navy:#221704;--ok:#5CC486;--shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25);color-scheme:dark}
+html[data-theme="naqaa"]{--bg:#FDFEFE;--surface:#FFFFFF;--ink:#0A1B6B;--soft:#5B678F;--line:#DCE3F8;--navy:#0039FD;--turq:#01BBA5;--turq-ink:#00806F;--on-navy:#FFFFFF;color-scheme:light}
+html[data-theme="naqaa-night"]{--bg:#070B1F;--surface:#101735;--ink:#EAF0FF;--soft:#9CA8D6;--line:#24306A;--navy:#5C80FF;--turq:#17D9C2;--turq-ink:#5FEBDA;--on-navy:#04081A;--ok:#5CC486;--shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25);color-scheme:dark}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.9 var(--ui);padding-inline:max(14px,env(safe-area-inset-right));padding-top:env(safe-area-inset-top)}
@@ -147,3 +146,6 @@ select{min-height:40px;border:1px solid var(--line);border-radius:10px;backgroun
 .rwrap{overflow:auto;border:1px solid var(--line);border-radius:12px;background:#fff}
 .rwrap canvas{display:block}
 .bookframe{width:100%;height:70vh;border:1px solid var(--line);border-radius:12px;background:#fff}
+
+.chatform textarea{flex:1;min-width:0;padding:8px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:18px var(--ui);resize:vertical}
+.chips+.chips{margin-top:6px}
