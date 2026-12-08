@@ -325,7 +325,7 @@
   }
 
   /* ---------- internal discussion (retrieval from the attached books only, no AI, no network) ---------- */
-  var CH = { sid: null, mode: window.HZ_AI ? "ai" : "peer", idx: {}, msgs: [], current: null, loading: false };
+  var CH = { sid: null, mode: window.HZ_AI ? "ai" : "talk", idx: {}, msgs: [], current: null, loading: false };
   var STOP = {};
   "من في على الى عن ما هو هي هذا هذه ذلك التي الذي ان كان لا لم لن قد كل اي او ثم بين مع هل كيف لماذا ماذا متي اين اذا حتي بعد قبل عند منه فيه عليه له لها لهم وهو وهي وما ولا وان انه انها كما بل لكن ايضا غير ذلك".split(" ").forEach(function (w) { STOP[w] = 1; });
   function normAr(s) { return String(s).replace(/[ً-ٰٟـ]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/[^ء-ي0-9]+/g, " ").trim(); }
@@ -468,7 +468,7 @@
     var nx = document.getElementById("psnext");
     if (nx) nx.onclick = function () { var l = []; window.HZ_MB.forEach(function (m, i) { if (m.s === PS.s) l.push(i); }); startSession(l[(l.indexOf(PS.i) + 1) % l.length]); pagePeer(); };
   }
-  function chatTabs() { return '<div class="seg" style="margin-bottom:10px">' + (window.HZ_AI ? '<button data-m="ai" aria-selected="' + (CH.mode === "ai") + '">حاور زميلك</button>' : "") + '<button data-m="peer" aria-selected="' + (CH.mode === "peer") + '">مباحثة زميلين</button><button data-m="ask" aria-selected="' + (CH.mode === "ask") + '">اسأل الكتب</button><button data-m="discuss" aria-selected="' + (CH.mode === "discuss") + '">باحثني في نص</button></div>'; }
+  function chatTabs() { return '<div class="seg" style="margin-bottom:10px">' + (window.HZ_AI ? '<button data-m="ai" aria-selected="' + (CH.mode === "ai") + '">حاور زميلك</button>' : "") + '' + (window.HZ_AI ? "" : '<button data-m="talk" aria-selected="' + (CH.mode === "talk") + '">حاور زميلك</button>') + '<button data-m="peer" aria-selected="' + (CH.mode === "peer") + '">مباحثة زميلين</button><button data-m="discuss" aria-selected="' + (CH.mode === "discuss") + '">باحثني في نص</button></div>'; }
   function bindTabs() { [].forEach.call(document.querySelectorAll(".seg [data-m]"), function (b) { b.onclick = function () { CH.mode = b.getAttribute("data-m"); CH.msgs = []; CH.current = null; pageChat(); }; }); }
   function pagePeer() {
     var list = []; window.HZ_MB.forEach(function (m, i) { if (m.s === PS.s) list.push(i); });
@@ -526,7 +526,151 @@
     document.getElementById("chatform").onsubmit = function (e) { e.preventDefault(); var inp = document.getElementById("chatin"), v = inp.value.trim(); if (!v || AI.busy) return; inp.value = ""; askAI(v); };
   }
 
+  /* ---------- in-app companion: converses using the attached books and prepared discussion topics (no AI, works offline) ---------- */
+  var TK = { s: "", last: null, msgs: [], busy: false };
+  var ROUTE = {
+    nahw: "فاعل مفعول مبتدا خبر اعراب مبني معرب مرفوع منصوب مجرور مجزوم حال تمييز نعت عطف بدل مضاف نحو كلام اسم فعل حرف ضمير نواسخ كان ان اشتغال تنازع استثناء منادي",
+    sarf: "صرف تصريف وزن ميزان مجرد مزيد معتل صحيح ادغام اعلال ابدال مصدر مشتق تصغير نسب",
+    mantiq: "منطق تصور تصديق دلاله كلي جزئي جنس فصل نوع قضيه قياس استقراء تمثيل برهان جدل مغالطه تناقض عكس موضوع محمول",
+    balagha: "بلاغه فصاحه تشبيه استعاره كنايه مجاز بيان بديع معاني خبر انشاء قصر وصل فصل ايجاز اطناب جناس طباق",
+    aqaid: "توحيد عدل نبوه امامه معاد عصمه صفات واجب الوجود عقيده اعتقاد شفاعه بداء تقيه رجعه جبر تفويض",
+    fiqh0: "طهاره وضوء غسل تيمم صلاه صوم خمس زكاه حج نجاسه",
+    fiqh: "بيع خيار مكاسب عقد ايجاب قبول معاطاه ولايه رهن اجاره نكاح طلاق",
+    usul: "اصول حجيه استصحاب براءه احتياط تخيير ظهور امر نهي مفهوم منطوق عام خاص مطلق مقيد اجماع سيره قطع ظن اماره تعارض",
+    falsafa: "وجود ماهيه عله معلول جوهر عرض امكان ضروره حركه قوه حكمه",
+    hadith: "حديث روايه راوي سند متن صحيح حسن موثق ضعيف دراية رجال متواتر اجازه"
+  };
+  function guessSubject(q) {
+    var t = words(q).set, best = "", n = 0;
+    Object.keys(ROUTE).forEach(function (s) { var hit = 0; toks(ROUTE[s]).forEach(function (w) { if (t[w]) hit++; }); if (hit > n) { n = hit; best = s; } });
+    return best;
+  }
+  function subjName(s) { return (CSUBJ.filter(function (x) { return x[0] === s; })[0] || [0, ""])[1]; }
+  function intent(q) {
+    var n = normAr(q);
+    if (/^(وضح|زد|اكثر|فصل|اشرح اكثر|كمل|اكمل|ثم ماذا)/.test(n)) return "more";
+    if (/(مثال|مثل لي|مثلا)/.test(n) && n.split(" ").length < 6) return "example";
+    if (/(الفرق|فرق بين|يختلف)/.test(n)) return "diff";
+    if (/(دليل|لماذا|ليش|علي اي اساس|ما وجه)/.test(n)) return "why";
+    if (/(ما هو|ما هي|ماهو|ماهي|عرف|تعريف|ما معني|شنو|معني)/.test(n)) return "define";
+    if (/(\?|؟)$/.test(q.trim()) || /^(هل|كيف|ما |من |متي|اين|كم )/.test(n)) return "ask";
+    return "say";
+  }
+  var MARK = { define: /(هو |هي |عباره عن|تعريف|يطلق|اصطلاح|معناه|المراد)/, diff: /(الفرق|بخلاف|اما |فانه|يفترق|دون )/, why: /(لان|الدليل|يدل|وجه|بدليل|اذ |فلو |لكونه)/, example: /(مثل|نحو|كقول|كما في|مثاله)/, ask: /./, more: /./ };
+  function sentences(text) { return text.split(/(?<=[.؟!؛])\s+|(?<=:)\s+(?=«)/).map(function (x) { return x.trim(); }).filter(function (x) { return x.length > 35; }); }
+  function bestSentences(ix, hits, qt, kind) {
+    var set = {}; qt.forEach(function (w) { set[w] = 1; });
+    var all = [];
+    hits.forEach(function (h, rank) {
+      var c = ix.data.chunks[h.i], list = sentences(c[2]);
+      list.forEach(function (sn, k) {
+        if (/[A-Za-z]/.test(sn) || /\.{4,}|…{2,}/.test(sn) || (sn.match(/المبحث|التنبيه|الباب|الدرس|الفصل الأول|أسئلة/g) || []).length >= 2 || (sn.match(/[0-9٠-٩۰-۹]/g) || []).length > 6) return;
+        var tk = toks(sn); if (tk.length < 6) return;
+        var good = tk.filter(function (w) { return (ix.inv[w] || []).length >= 4; }).length / tk.length; if (good < 0.85) return;
+        var seen = {}, sc = 0; tk.forEach(function (w) { if (set[w] && !seen[w]) { seen[w] = 1; sc += idf(ix, w); } });
+        if (!sc) return;
+        if (MARK[kind] && MARK[kind].test(normAr(sn) + " ")) sc *= 1.6;
+        all.push({ s: sn + (list[k + 1] && sn.length < 160 ? " " + list[k + 1] : ""), sc: sc * good / (1 + rank * 0.15), b: ix.data.books[c[0]].title, p: c[1], i: h.i });
+      });
+    });
+    all.sort(function (a, b) { return b.sc - a.sc; });
+    var out = [], used = {};
+    for (var j = 0; j < all.length && out.length < 2; j++) { if (!used[all[j].i]) { used[all[j].i] = 1; out.push(all[j]); } }
+    return out;
+  }
+  function findDef(q) {
+    var set = words(q).set, found = null;
+    var content = toks(q).filter(function (w) { return !/^(تعريف|عرف|معني|شنو|ماهو|مقصود|مراد|اصطلاح|حج|حجي|حجيه)$/.test(w); }).length;
+    (window.HZ_DEF || []).forEach(function (d) { var t = toks(d[1]); if (t.length && content <= t.length && t.every(function (w) { return set[w]; }) && (!found || t.length > found.n)) found = { d: d, n: t.length }; });
+    return found && (!TK.s || TK.s === found.d[0]) ? found.d : null;
+  }
+  function prepared(q) {
+    var mine = words(q), found = null;
+    (window.HZ_MB || []).forEach(function (m) {
+      var title = toks(m.t), hit = title.filter(function (w) { return mine.set[w]; }).length;
+      if (hit && hit >= Math.min(2, title.length) && (!found || hit > found.n)) found = { m: m, n: hit };
+    });
+    return found && found.m;
+  }
+  function tkSay(who, html) { TK.msgs.push({ who: who, html: html }); }
+  function drawTalk() {
+    var box = document.getElementById("chatbox"); if (!box) return;
+    box.innerHTML = TK.msgs.map(function (m) { return '<div class="msg ' + m.who + '">' + m.html + "</div>"; }).join("") + (TK.busy ? '<div class="msg bot muted">أراجع الكتب…</div>' : "");
+    box.scrollTop = box.scrollHeight;
+  }
+  function srcLine(x) { return '<details class="srcd"><summary>المصدر</summary>' + esc(x.b) + " · ص " + x.p + " تقريبًا</details>"; }
+  function follow(kind) { return kind === "define" ? "قرّر لي الآن هذا المعنى بعبارتك، أو قل «مثال»." : kind === "diff" ? "فما الجامع بينهما في رأيك؟" : kind === "why" ? "هل ترى هذا الدليل تامًّا؟ إن كان عندك إشكال فاطرحه." : "هل اتضح؟ قل «وضّح أكثر» أو قرّر ما فهمت."; }
+  async function talk(q) {
+    tkSay("me", esc(q));
+    var g = normAr(q), kind = intent(q);
+    if (/^(السلام|سلام|مرحبا|اهلا|هلو|صباح|مساء)/.test(g)) { tkSay("bot", "وعليكم السلام ورحمة الله. بأي مسألة نتباحث اليوم؟"); return drawTalk(); }
+    if (/^(شكرا|احسنت|جزاك|رحم)/.test(g)) { tkSay("bot", "وإياك. هل من مسألة أخرى؟"); return drawTalk(); }
+    if (/(من انت|شنو انت|ما انت)/.test(g)) { tkSay("bot", "أنا زميل مباحثة داخل التطبيق: أرجع إلى كتب المنهج وأنقل منها ما يتصل بسؤالك، وأسألك وأناقش تقريرك. لست عالمًا ولا مرجعًا ولا أفتي."); return drawTalk(); }
+    if (/(حكم|يجوز|حلال|حرام|فتوي)/.test(g) && /(^| )(لي|انا|صلاتي|صومي|وضوئي|زوجتي|مالي)( |$)/.test(g)) { tkSay("bot", "هذا سؤال عن حكم عملي يخصّك، ولا أفتي فيه. ارجع إلى رسالة مرجعك أو وكيله. وإن أردتَ بحث المسألة علميًا فاسألني عنها بصيغة عامة."); return drawTalk(); }
+
+    if (kind === "say" && TK.last) {
+      var mine = words(q), terms = keyTerms(TK.last.ix, TK.last.text), hit = terms.filter(function (w) { return mine.set[w]; });
+      if (q.split(" ").length >= 4) {
+        var part = terms.length ? hit.length / terms.length : 0;
+        tkSay("bot", (part >= 0.5 ? "أحسنت، تقريرك قريب من عبارة الكتاب. " : part > 0 ? "فيه ما يوافق العبارة، لكن بقي منها شيء. " : "لا أجد في كلامك ألفاظ العبارة، فلعلّك عبّرت بغيرها أو ذهبتَ إلى مطلب آخر. ") + "قارنه بهذا:<blockquote>" + esc(TK.last.text) + "</blockquote>ما الذي تراه قيدًا لا يمكن حذفه منها؟");
+        TK.last = null; return drawTalk();
+      }
+    }
+    var more = kind === "more" || kind === "example";
+    var def = findDef(q);
+    if (def && (kind === "define" || (kind === "ask" && q.split(" ").length <= 4) || (kind === "say" && q.split(" ").length <= 2))) {
+      TK.def = def; TK.q = def[1]; TK.auto = def[0]; TK.used = {};
+      tkSay("bot", esc(def[2]) + "<div style=\"margin-top:6px\">قرّره لي الآن بعبارتك، أو قل «مثال» أو «وضّح أكثر».</div>");
+      loadCorpus(def[0]).then(function (ix) { TK.last = { ix: ix, text: def[2] }; }).catch(function () {});
+      return drawTalk();
+    }
+    if (kind === "example" && TK.def) { tkSay("bot", "مثاله: " + esc(TK.def[3]) + "<br>هات مثالًا من عندك."); return drawTalk(); }
+    if (!more) TK.def = null;
+    var query = more && TK.q ? TK.q : q;
+    if (more && !TK.q) { tkSay("bot", "عن أي مسألة؟ اذكرها أولًا."); return drawTalk(); }
+    var m = !more && prepared(q);
+    if (m) {
+      TK.q = q;
+      var extra = null; var w = words(q); m.qa.forEach(function (x) { if (!extra && anyKey(w, x[0])) extra = x[1]; });
+      var body = extra ? esc(extra) : "في «" + esc(m.t) + "» أمور: " + esc(m.points.map(function (p) { return p[0]; }).join("، ")) + ".";
+      tkSay("bot", body + "<br><br>ودعني أُشكل عليك: <b>" + esc(m.ishkal) + "</b><br><button class=\"btn\" data-jawab=\"" + window.HZ_MB.indexOf(m) + "\" style=\"margin-top:6px\">ما الجواب؟</button>");
+    }
+    var sid = TK.s || guessSubject(query) || TK.auto || "nahw"; TK.auto = sid;
+    TK.busy = true; drawTalk();
+    try {
+      var ix = await loadCorpus(sid), qt = toks(query).filter(function (x) { return !/^(مثال|فرق|دليل|تعريف|معني|وضح|اكثر)$/.test(x); });
+      var hits = search(ix, kind === "define" ? query + " تعريف" : query, 30), want = kind === "more" ? "ask" : kind === "say" ? "ask" : kind;
+      if (more) hits = hits.filter(function (h) { return !(TK.used || {})[h.i]; }); else TK.used = {};
+      var best = bestSentences(ix, hits, qt, want);
+      if (kind === "example") { var ex = best.filter(function (x) { return MARK.example.test(normAr(x.s)); }); if (ex.length) best = ex; }
+      TK.busy = false;
+      if (!best.length) { if (!m) tkSay("bot", "لم أجد في كتب «" + esc(subjName(sid)) + "» ما يتصل بهذا اتصالًا واضحًا. أعد صياغته بمصطلح الكتاب، أو اختر المادة من الأعلى."); }
+      else {
+        best.forEach(function (x) { TK.used[x.i] = 1; });
+        var lead = m ? "ومن عبارة الكتب في الباب:" : kind === "diff" ? "في الفرق، مما في كتب " + esc(subjName(sid)) + ":" : kind === "why" ? "في وجهه، تقول كتب " + esc(subjName(sid)) + ":" : kind === "example" ? "ومن أمثلتهم:" : more ? "وزيادة على ما مضى:" : "في كتب " + esc(subjName(sid)) + " ما نصّه:";
+        tkSay("bot", lead + best.map(function (x) { return "<blockquote>" + esc(x.s) + "</blockquote>" + srcLine(x); }).join("") + (m ? "" : "<div style=\"margin-top:6px\">" + follow(kind) + "</div>"));
+        TK.q = query; TK.last = { ix: ix, text: best[0].s };
+      }
+    } catch (e) { TK.busy = false; tkSay("bot", "تعذّر تحميل كتب المادة. تحقق من الاتصال في أول مرة."); }
+    drawTalk();
+  }
+  function pageTalk() {
+    if (!TK.msgs.length) tkSay("bot", "السلام عليكم أخي. اسألني عن أي مسألة من دروسك، وقل بعدها «وضّح أكثر» أو «مثال»، أو قرّر لي ما فهمت فأناقشك.");
+    var h = '<div class="hero"><h1>المباحثة</h1><p>حاور زميلك من داخل التطبيق، ومادته كتب المنهج.</p></div>' + chatTabs();
+    h += '<div class="chips"><button class="cp" data-tk="" aria-pressed="' + (!TK.s) + '">يختار المادة بنفسه</button>' + CSUBJ.map(function (s) { return '<button class="cp" data-tk="' + s[0] + '" aria-pressed="' + (s[0] === TK.s) + '">' + s[1] + "</button>"; }).join("") + "</div>";
+    h += '<div id="chatbox" class="chatbox" aria-live="polite"></div><form class="chatform" id="chatform"><textarea id="chatin" rows="2" maxlength="1000" placeholder="اسأل أو قرّر…"></textarea><button class="btn primary" type="submit">إرسال</button></form>';
+    h += '<div class="row" style="margin-top:8px"><button class="btn" data-q="وضّح أكثر">وضّح أكثر</button><button class="btn" data-q="مثال">مثال</button><button class="btn" id="tkclr">مباحثة جديدة</button></div>';
+    h += '<div class="note">الأجوبة منقولة من كتب المنهج (نص مستخرج آليًا قد يحوي أخطاء) ومن مسائل مباحثة مُعدّة. ليس عالمًا ولا مرجعًا، وقد ينقل ما لا يطابق سؤالك. لا يفتي. راجع أستاذك.</div>';
+    shell(h, "#/chat"); bindTabs(); drawTalk();
+    [].forEach.call(document.querySelectorAll("[data-tk]"), function (b) { b.onclick = function () { TK.s = b.getAttribute("data-tk"); pageTalk(); }; });
+    [].forEach.call(document.querySelectorAll("button[data-q]"), function (b) { b.onclick = function () { if (!TK.busy) talk(b.getAttribute("data-q")); }; });
+    document.getElementById("tkclr").onclick = function () { TK.msgs = []; TK.last = null; TK.q = null; TK.auto = null; TK.def = null; pageTalk(); };
+    document.getElementById("chatbox").onclick = function (e) { var j = e.target.closest("[data-jawab]"); if (!j) return; var m = window.HZ_MB[+j.getAttribute("data-jawab")]; j.remove(); var host = TK.msgs[TK.msgs.length - 1]; TK.msgs.forEach(function (x) { x.html = x.html.replace(/<br><button class="btn" data-jawab="\d+"[^>]*>[^<]*<\/button>/, ""); }); tkSay("bot", esc(m.jawab)); drawTalk(); };
+    document.getElementById("chatform").onsubmit = function (e) { e.preventDefault(); var inp = document.getElementById("chatin"), v = inp.value.trim(); if (!v || TK.busy) return; inp.value = ""; talk(v); };
+  }
+
   function pageChat() {
+    if (CH.mode === "talk") return pageTalk();
     if (CH.mode === "ai" && window.HZ_AI) return pageAI();
     if (CH.mode === "peer" && window.HZ_MB) return pagePeer();
     var sid = CH.sid || "nahw";

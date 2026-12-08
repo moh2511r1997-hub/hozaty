@@ -149,3 +149,7 @@ select{min-height:40px;border:1px solid var(--line);border-radius:10px;backgroun
 
 .chatform textarea{flex:1;min-width:0;padding:8px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:18px var(--ui);resize:vertical}
 .chips+.chips{margin-top:6px}
+
+.msg blockquote{margin:8px 0 2px;border-inline-start:4px solid var(--turq);background:var(--bg);border-radius:8px;padding:8px 12px}
+.srcd{font-size:13px;color:var(--soft)}
+.srcd summary{cursor:pointer;font-family:var(--title)}
